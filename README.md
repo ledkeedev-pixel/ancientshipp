@@ -22,4 +22,4 @@ Then run /ships reload and send players the new pack.
 ## First things to check
 - Ship faces backwards: change model-yaw-offset (180 or 0) in ship.yml.
 - Seats too high or low: edit the middle number of each seat.
-- Ships have no solid deck or collision; masts pass through bridges.
+- Ships collide with each other and shorelines, but still have no solid, walkable deck; masts pass through bridges.

@@ -120,7 +120,7 @@ final class Ship {
     }
 
     /** Called every tick. Only the rider of seat 0 can steer. */
-    void tick() {
+    void tick(Collection<Ship> fleet) {
         Player helm = rider(0);
         double target = 0, turning = 0;
         if (helm != null) {
@@ -137,7 +137,7 @@ final class Ship {
 
         World w = Bukkit.getWorld(world);
         boolean moved = false;
-        if (turning != 0 && fits(w, x, z, (float) (yaw + turning))) {
+        if (turning != 0 && fits(w, x, z, (float) (yaw + turning), fleet)) {
             yaw += (float) turning;
             moved = true;
         }
@@ -147,7 +147,7 @@ final class Ship {
         for (int i = 0; i < parts; i++) {
             double r = Math.toRadians(yaw);
             double nx = x - Math.sin(r) * distance / parts, nz = z + Math.cos(r) * distance / parts;
-            if (!fits(w, nx, nz, yaw)) { speed = 0; break; }
+            if (!fits(w, nx, nz, yaw, fleet)) { speed = 0; break; }
             x = nx; z = nz; moved = true;
         }
         if (moved) move(w);
@@ -181,6 +181,42 @@ final class Ship {
                     if (!above.isPassable() || above.isLiquid()) return false;
                 }
             }
+        }
+        return true;
+    }
+
+    boolean fits(World w, double cx, double cz, float facing, Collection<Ship> fleet) {
+        if (!fits(w, cx, cz, facing)) return false;
+        for (Ship other : fleet)
+            if (other != this && world.equals(other.world) && overlaps(other, cx, cz, facing)) return false;
+        return true;
+    }
+
+    private boolean overlaps(Ship other, double cx, double cz, float facing) {
+        double bottom1 = surface - type.draft, top1 = bottom1 + type.scaleY;
+        double bottom2 = other.surface - other.type.draft, top2 = bottom2 + other.type.scaleY;
+        if (top1 <= bottom2 || top2 <= bottom1) return false;
+
+        double r1 = Math.toRadians(facing), r2 = Math.toRadians(other.yaw);
+        double side1X = -Math.cos(r1), side1Z = -Math.sin(r1);
+        double forward1X = -Math.sin(r1), forward1Z = Math.cos(r1);
+        double side2X = -Math.cos(r2), side2Z = -Math.sin(r2);
+        double forward2X = -Math.sin(r2), forward2Z = Math.cos(r2);
+        double center1F = (type.bow - type.stern) / 2;
+        double center2F = (other.type.bow - other.type.stern) / 2;
+        double center1X = cx + forward1X * center1F, center1Z = cz + forward1Z * center1F;
+        double center2X = other.x + forward2X * center2F, center2Z = other.z + forward2Z * center2F;
+        double dx = center2X - center1X, dz = center2Z - center1Z;
+        double length1 = (type.bow + type.stern) / 2, length2 = (other.type.bow + other.type.stern) / 2;
+        double[] axes = {side1X, side1Z, forward1X, forward1Z, side2X, side2Z, forward2X, forward2Z};
+        for (int i = 0; i < axes.length; i += 2) {
+            double ax = axes[i], az = axes[i + 1];
+            double distance = Math.abs(dx * ax + dz * az);
+            double radius1 = type.halfWidth * Math.abs(side1X * ax + side1Z * az)
+                    + length1 * Math.abs(forward1X * ax + forward1Z * az);
+            double radius2 = other.type.halfWidth * Math.abs(side2X * ax + side2Z * az)
+                    + length2 * Math.abs(forward2X * ax + forward2Z * az);
+            if (distance > radius1 + radius2 + 0.2) return false;
         }
         return true;
     }

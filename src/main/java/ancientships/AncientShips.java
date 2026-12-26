@@ -184,7 +184,7 @@ public final class AncientShips extends JavaPlugin implements Listener {
             World w = getServer().getWorld(ship.world);
             if (w == null || !ship.loaded(w)) continue;
             if (!ship.spawned()) ship.spawn(this);
-            else ship.tick();
+            else ship.tick(ships.values());
         }
     }
 
@@ -209,7 +209,7 @@ public final class AncientShips extends JavaPlugin implements Listener {
         double x = water.getX() + 0.5 - Math.sin(r) * t.stern, z = water.getZ() + 0.5 + Math.cos(r) * t.stern;
         Ship ship = new Ship(UUID.randomUUID(), p.getUniqueId(), water.getWorld().getUID(), t,
                 x, water.getY() + 0.9, z, p.getYaw());
-        if (!ship.fits(water.getWorld(), x, z, p.getYaw())) {
+        if (!ship.fits(water.getWorld(), x, z, p.getYaw(), ships.values())) {
             p.sendMessage("Not enough open water: this ship needs about " + (int) Math.ceil(t.bow + t.stern)
                     + " by " + (int) Math.ceil(t.halfWidth * 2) + " blocks ahead of you.");
             return;
