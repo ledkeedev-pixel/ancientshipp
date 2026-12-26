@@ -55,6 +55,7 @@ public final class AncientShips extends JavaPlugin implements Listener {
     }
 
     @Override public void onDisable() {
+        ships.values().forEach(Ship::restoreDeck);
         save();
         restoreViewDistances();
         ships.values().forEach(Ship::despawn);
@@ -148,8 +149,14 @@ public final class AncientShips extends JavaPlugin implements Listener {
             ConfigurationSection s = all.getConfigurationSection(key);
             ShipType t = types.get(s.getString("type"));
             if (t == null) continue; // left in the file until its folder works again
+            World savedWorld = Bukkit.getWorld(UUID.fromString(s.getString("world")));
+            if (savedWorld != null) {
+                Ship.restoreSavedDeck(savedWorld, s.getMapList("deck"));
+                data.set("ships." + key + ".deck", null);
+            }
             Ship ship = new Ship(UUID.fromString(key), UUID.fromString(s.getString("owner")),
-                    UUID.fromString(s.getString("world")), t, s.getDouble("x"), s.getDouble("y"),
+                    savedWorld == null ? UUID.fromString(s.getString("world")) : savedWorld.getUID(),
+                    t, s.getDouble("x"), s.getDouble("y"),
                     s.getDouble("z"), (float) s.getDouble("yaw"));
             if (ship.cargo != null) {
                 List<?> items = s.getList("cargo", List.of());
@@ -160,7 +167,7 @@ public final class AncientShips extends JavaPlugin implements Listener {
         }
     }
 
-    private void save() {
+    private boolean save() {
         for (Ship ship : ships.values()) {
             String path = "ships." + ship.id + ".";
             data.set(path + "type", ship.type.id);
@@ -171,11 +178,14 @@ public final class AncientShips extends JavaPlugin implements Listener {
             data.set(path + "z", ship.z);
             data.set(path + "yaw", ship.yaw);
             if (ship.cargo != null) data.set(path + "cargo", Arrays.asList(ship.cargo.getContents()));
+            data.set(path + "deck", ship.savedDeckBlocks());
         }
         try {
             data.save(new File(getDataFolder(), "data.yml"));
+            return true;
         } catch (Exception e) {
             getLogger().severe("Could not save ships: " + e.getMessage());
+            return false;
         }
     }
 
@@ -184,7 +194,8 @@ public final class AncientShips extends JavaPlugin implements Listener {
             World w = getServer().getWorld(ship.world);
             if (w == null || !ship.loaded(w)) continue;
             if (!ship.spawned()) ship.spawn(this);
-            else ship.tick(ships.values());
+            else ship.tick(ships.values(), this::save);
+            if (ship.consumeDeckChanged()) save();
         }
     }
 
@@ -281,6 +292,10 @@ public final class AncientShips extends JavaPlugin implements Listener {
             p.sendActionBar(Component.text("Empty the ship's cargo before packing it up."));
             return;
         }
+        if (ship.hasWalkersOnDeck()) {
+            p.sendActionBar(Component.text("Step off the deck before packing up the ship."));
+            return;
+        }
         Location at = p.getLocation();
         if (ship.cargo != null) {
             new ArrayList<>(ship.cargo.getViewers()).forEach(HumanEntity::closeInventory);
@@ -356,12 +371,13 @@ public final class AncientShips extends JavaPlugin implements Listener {
         }
         if (!sender.hasPermission("ancientships.admin")) return false;
         if (args[0].equalsIgnoreCase("reload")) {
-            save();
             restoreViewDistances();
             ships.values().forEach(Ship::despawn);
+            save();
             ships.clear();
             loadTypes();
             loadShips();
+            save();
             sender.sendMessage("Loaded " + types.size() + " ships. Send players the new resource pack.");
             return true;
         }

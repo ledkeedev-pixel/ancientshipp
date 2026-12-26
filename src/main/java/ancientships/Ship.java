@@ -1,8 +1,11 @@
 package ancientships;
 
 import java.util.*;
+import java.util.function.BooleanSupplier;
 import org.bukkit.*;
 import org.bukkit.block.Block;
+import org.bukkit.block.TileState;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Waterlogged;
 import org.bukkit.entity.*;
 import org.bukkit.inventory.Inventory;
@@ -21,9 +24,12 @@ final class Ship {
 
     private ItemDisplay model;
     final List<ItemDisplay> seats = new ArrayList<>();
+    private final Map<DeckPosition, String> deckOriginals = new LinkedHashMap<>();
+    private boolean deckAttempted, deckChanged;
     /** Invisible click boxes: one per seat, plus a row along each side for boarding from the water. */
     private final List<Interaction> buttons = new ArrayList<>();
     private final List<double[]> buttonPoints = new ArrayList<>();
+    private record DeckPosition(int x, int y, int z) {}
 
     Ship(UUID id, UUID owner, UUID world, ShipType type, double x, double surface, double z, float yaw) {
         this.id = id; this.owner = owner; this.world = world; this.type = type;
@@ -93,6 +99,7 @@ final class Ship {
     }
 
     void despawn() {
+        restoreDeck();
         if (model != null) model.remove();
         seats.forEach(Entity::remove);
         buttons.forEach(Entity::remove);
@@ -114,7 +121,7 @@ final class Ship {
     }
 
     /** Called every tick. Only the rider of seat 0 can steer. */
-    void tick(Collection<Ship> fleet) {
+    void tick(Collection<Ship> fleet, BooleanSupplier saveDeck) {
         Player helm = rider(0);
         double target = 0, turning = 0;
         if (helm != null) {
@@ -124,12 +131,23 @@ final class Ship {
             if (in.isLeft()) turning -= type.turn / 20;
             if (in.isRight()) turning += type.turn / 20;
         }
-        if (speed == 0 && target == 0 && turning == 0) return;
+        World w = Bukkit.getWorld(world);
+        boolean wantsToMove = target != 0 || turning != 0;
+        if (deckInstalled() && wantsToMove && hasWalkersOnDeck(w)) {
+            speed = 0;
+            if (helm != null) helm.sendActionBar(net.kyori.adventure.text.Component.text(
+                    "Step off the deck before moving the ship."));
+            return;
+        }
+        if (wantsToMove) restoreDeck();
+        if (speed == 0 && target == 0 && turning == 0) {
+            installDeck(w, saveDeck);
+            return;
+        }
 
         double step = type.accel / 20 * (helm == null ? 2 : 1);
         speed = speed < target ? Math.min(target, speed + step) : Math.max(target, speed - step);
 
-        World w = Bukkit.getWorld(world);
         boolean moved = false;
         if (turning != 0 && fits(w, x, z, (float) (yaw + turning), fleet)) {
             yaw += (float) turning;
@@ -145,6 +163,127 @@ final class Ship {
             x = nx; z = nz; moved = true;
         }
         if (moved) move(w);
+        if (speed == 0 && target == 0 && turning == 0) installDeck(w, saveDeck);
+    }
+
+    private boolean deckInstalled() {
+        return !deckOriginals.isEmpty();
+    }
+
+    private int deckBlockY() {
+        double lowestSeat = type.seats.stream().mapToDouble(p -> p[1]).min().orElse(0);
+        return (int) Math.floor(surface - type.draft + lowestSeat) - 1;
+    }
+
+    private void installDeck(World w, BooleanSupplier saveBeforePlacement) {
+        if (deckInstalled() || deckAttempted) return;
+        deckAttempted = true;
+        int y = deckBlockY();
+        double r = Math.toRadians(yaw), sin = Math.sin(r), cos = Math.cos(r);
+        double length = type.bow + type.stern;
+        Set<DeckPosition> candidates = new LinkedHashSet<>();
+        for (int fi = (int) Math.floor(-type.stern); fi < Math.ceil(type.bow); fi++) {
+            double f = fi + 0.5;
+            double fromEnd = Math.min(f + type.stern, type.bow - f);
+            double taper = Math.min(1, 0.3 + fromEnd / (length * 0.2));
+            double halfWidth = type.halfWidth * taper;
+            for (int si = (int) Math.floor(-halfWidth); si < Math.ceil(halfWidth); si++) {
+                double s = si + 0.5;
+                if (Math.abs(s) > halfWidth) continue;
+                int bx = (int) Math.floor(x - cos * s - sin * f);
+                int bz = (int) Math.floor(z - sin * s + cos * f);
+                candidates.add(new DeckPosition(bx, y, bz));
+            }
+        }
+        if (candidates.isEmpty()) return;
+
+        for (DeckPosition position : candidates) {
+            Block block = w.getBlockAt(position.x(), position.y(), position.z());
+            if (!block.isPassable() || block.getState() instanceof TileState) return;
+        }
+        for (DeckPosition position : candidates) {
+            Block block = w.getBlockAt(position.x(), position.y(), position.z());
+            deckOriginals.put(position, block.getBlockData().clone().getAsString());
+        }
+        if (deckOriginals.isEmpty()) return;
+        if (!saveBeforePlacement.getAsBoolean()) {
+            deckOriginals.clear();
+            return;
+        }
+        for (DeckPosition position : candidates)
+            w.getBlockAt(position.x(), position.y(), position.z()).setType(Material.BARRIER, false);
+        deckChanged = false;
+    }
+
+    private boolean hasWalkersOnDeck(World w) {
+        int y = deckBlockY();
+        double reach = Math.max(type.bow, type.stern) + type.halfWidth + 1;
+        for (Entity entity : w.getNearbyEntities(new Location(w, x, y + 1, z), reach, 3, reach)) {
+            if (!(entity instanceof Player player) || player.getVehicle() != null) continue;
+            Location location = player.getLocation();
+            if (location.getY() < y + 0.85 || location.getY() > y + 3.5) continue;
+            double dx = location.getX() - x, dz = location.getZ() - z;
+            double side = -Math.cos(Math.toRadians(yaw)) * dx - Math.sin(Math.toRadians(yaw)) * dz;
+            double forward = -Math.sin(Math.toRadians(yaw)) * dx + Math.cos(Math.toRadians(yaw)) * dz;
+            if (forward < -type.stern - 0.5 || forward > type.bow + 0.5 || Math.abs(side) > type.halfWidth)
+                continue;
+            double fromEnd = Math.min(forward + type.stern, type.bow - forward);
+            double taper = Math.min(1, 0.3 + fromEnd / ((type.bow + type.stern) * 0.2));
+            if (Math.abs(side) <= type.halfWidth * taper) return true;
+        }
+        return false;
+    }
+
+    boolean hasWalkersOnDeck() {
+        World w = Bukkit.getWorld(world);
+        return w != null && deckInstalled() && hasWalkersOnDeck(w);
+    }
+
+    void restoreDeck() {
+        World w = Bukkit.getWorld(world);
+        if (w == null) return;
+        for (Map.Entry<DeckPosition, String> entry : deckOriginals.entrySet()) {
+            DeckPosition position = entry.getKey();
+            if (!w.isChunkLoaded(position.x() >> 4, position.z() >> 4))
+                w.getChunkAt(position.x() >> 4, position.z() >> 4);
+            Block block = w.getBlockAt(position.x(), position.y(), position.z());
+            if (block.getType() == Material.BARRIER)
+                block.setBlockData(Bukkit.createBlockData(entry.getValue()), false);
+        }
+        if (!deckOriginals.isEmpty()) deckChanged = true;
+        deckOriginals.clear();
+        deckAttempted = false;
+    }
+
+    boolean consumeDeckChanged() {
+        boolean changed = deckChanged;
+        deckChanged = false;
+        return changed;
+    }
+
+    List<Map<String, Object>> savedDeckBlocks() {
+        List<Map<String, Object>> saved = new ArrayList<>();
+        for (Map.Entry<DeckPosition, String> entry : deckOriginals.entrySet()) {
+            Map<String, Object> block = new LinkedHashMap<>();
+            block.put("x", entry.getKey().x());
+            block.put("y", entry.getKey().y());
+            block.put("z", entry.getKey().z());
+            block.put("data", entry.getValue());
+            saved.add(block);
+        }
+        return saved;
+    }
+
+    static void restoreSavedDeck(World world, List<Map<?, ?>> saved) {
+        for (Map<?, ?> entry : saved) {
+            int x = ((Number) entry.get("x")).intValue();
+            int y = ((Number) entry.get("y")).intValue();
+            int z = ((Number) entry.get("z")).intValue();
+            if (!world.isChunkLoaded(x >> 4, z >> 4)) world.getChunkAt(x >> 4, z >> 4);
+            Block block = world.getBlockAt(x, y, z);
+            if (block.getType() == Material.BARRIER)
+                block.setBlockData(Bukkit.createBlockData((String) entry.get("data")), false);
+        }
     }
 
     // Paper keeps passengers on teleport by default
