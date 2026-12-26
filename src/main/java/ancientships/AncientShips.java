@@ -152,12 +152,14 @@ public final class AncientShips extends JavaPlugin implements Listener {
     // ---------------- launching, boarding, packing up ----------------
 
     @EventHandler public void onLaunch(PlayerInteractEvent e) {
-        String id = shipId(e.getItem());
-        if (id == null) return;
         if (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        Player p = e.getPlayer();
+        boolean offHand = e.getHand() == EquipmentSlot.OFF_HAND;
+        ItemStack held = offHand ? p.getInventory().getItemInOffHand() : p.getInventory().getItemInMainHand();
+        String id = shipId(held);
+        if (id == null) return;
         e.setCancelled(true);
         ShipType t = types.get(id);
-        Player p = e.getPlayer();
         Block water = p.getTargetBlockExact(8, FluidCollisionMode.SOURCE_ONLY);
         if (t == null || water == null || water.getType() != Material.WATER) {
             p.sendMessage("Aim at open water to launch a ship.");
@@ -175,7 +177,10 @@ public final class AncientShips extends JavaPlugin implements Listener {
         }
         ships.put(ship.id, ship);
         ship.spawn(this);
-        e.getItem().setAmount(e.getItem().getAmount() - 1);
+        ItemStack remaining = held.getAmount() > 1 ? held.clone() : new ItemStack(Material.AIR);
+        if (held.getAmount() > 1) remaining.setAmount(held.getAmount() - 1);
+        if (offHand) p.getInventory().setItemInOffHand(remaining);
+        else p.getInventory().setItemInMainHand(remaining);
         save();
     }
 
