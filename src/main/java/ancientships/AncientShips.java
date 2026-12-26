@@ -12,6 +12,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.EntityDismountEvent;
 import org.bukkit.event.inventory.*;
 import org.bukkit.event.player.*;
 import org.bukkit.inventory.*;
@@ -26,6 +27,7 @@ public final class AncientShips extends JavaPlugin implements Listener {
     NamespacedKey shipKey;
     private final Map<String, ShipType> types = new LinkedHashMap<>();
     private final Map<UUID, Ship> ships = new HashMap<>();
+    private final Map<UUID, Integer> previousViewDistances = new HashMap<>();
     private YamlConfiguration data;
 
     /** Marks our menus so clicks in them can be blocked. */
@@ -51,7 +53,26 @@ public final class AncientShips extends JavaPlugin implements Listener {
 
     @Override public void onDisable() {
         save();
+        restoreViewDistances();
         ships.values().forEach(Ship::despawn);
+    }
+
+    private void extendViewDistance(Player player, Ship ship) {
+        int current = player.getViewDistance();
+        int target = Math.min(16, (int) Math.ceil((ship.type.bow + ship.type.stern) / 2));
+        if (target <= current) return;
+        previousViewDistances.putIfAbsent(player.getUniqueId(), current);
+        player.setViewDistance(target);
+    }
+
+    private void restoreViewDistance(Player player) {
+        Integer previous = previousViewDistances.remove(player.getUniqueId());
+        if (previous != null) player.setViewDistance(previous);
+    }
+
+    private void restoreViewDistances() {
+        for (Player player : getServer().getOnlinePlayers()) restoreViewDistance(player);
+        previousViewDistances.clear();
     }
 
     private void loadTypes() {
@@ -212,8 +233,16 @@ public final class AncientShips extends JavaPlugin implements Listener {
         }
         if (seat >= ship.seats.size() || ship.rider(seat) != null) return;
         if (p.getVehicle() != null) p.leaveVehicle();
-        ship.seats.get(seat).addPassenger(p);
+        extendViewDistance(p, ship);
+        if (!ship.seats.get(seat).addPassenger(p)) {
+            restoreViewDistance(p);
+            return;
+        }
         p.sendActionBar(Component.text(seat == 0 ? "Helm: WASD to sail, sneak to stand up" : "Passenger seat"));
+    }
+
+    @EventHandler public void onDismount(EntityDismountEvent e) {
+        if (e.getEntity() instanceof Player p) restoreViewDistance(p);
     }
 
     /** The owner sneaks and left-clicks an empty ship to pack it up. */
@@ -237,6 +266,7 @@ public final class AncientShips extends JavaPlugin implements Listener {
     }
 
     @EventHandler public void onQuit(PlayerQuitEvent e) {
+        restoreViewDistance(e.getPlayer());
         if (e.getPlayer().getVehicle() != null) e.getPlayer().leaveVehicle();
     }
 
@@ -299,6 +329,7 @@ public final class AncientShips extends JavaPlugin implements Listener {
         if (!sender.hasPermission("ancientships.admin")) return false;
         if (args[0].equalsIgnoreCase("reload")) {
             save();
+            restoreViewDistances();
             ships.values().forEach(Ship::despawn);
             ships.clear();
             loadTypes();

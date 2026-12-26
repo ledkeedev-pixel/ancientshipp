@@ -5,6 +5,7 @@
 /ships give <id>       admin: get a ship without crafting
 Right-click water with a ship item to launch it (large ships need open sea).
 Right-click a seat or the side of the hull to sit. Only the helm steers: W A S D.
+Passenger viewpoints are drawn toward midship on larger ships. Server chunk view distance may increase while aboard and resets on dismount; F5 zoom itself is controlled by each player's client.
 Sneak + right-click: cargo (owner). Sneak + left-click an empty ship: pack it up (owner).
 Resource pack: plugins/AncientShips/AncientShips_resource_pack.zip
 

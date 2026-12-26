@@ -52,6 +52,12 @@ final class Ship {
                             z - sin * p[0] + cos * p[2], facing, 0);
     }
 
+    private double[] cameraPoint(double[] seat) {
+        // Keep large-ship passenger viewpoints near midship without shifting small-boat seats.
+        double spread = Math.min(1, 6 / (type.bow + type.stern));
+        return new double[] {seat[0] * spread, seat[1], seat[2] * spread};
+    }
+
     void spawn(AncientShips plugin) {
         despawn();
         World w = Bukkit.getWorld(world);
@@ -65,7 +71,7 @@ final class Ship {
         });
         for (int i = 0; i < type.seats.size(); i++) {
             double[] p = type.seats.get(i);
-            seats.add(w.spawn(at(w, p, yaw), ItemDisplay.class, d -> {
+            seats.add(w.spawn(at(w, cameraPoint(p), yaw), ItemDisplay.class, d -> {
                 d.setPersistent(false);
                 d.setTeleportDuration(2);
             }));
@@ -149,7 +155,7 @@ final class Ship {
     // Paper keeps passengers on teleport by default
     private void move(World w) {
         model.teleport(at(w, new double[] {0, 0, 0}, yaw + type.yawOffset));
-        for (int i = 0; i < seats.size(); i++) seats.get(i).teleport(at(w, type.seats.get(i), yaw));
+        for (int i = 0; i < seats.size(); i++) seats.get(i).teleport(at(w, cameraPoint(type.seats.get(i)), yaw));
         for (int i = 0; i < buttons.size(); i++) buttons.get(i).teleport(at(w, buttonPoints.get(i), yaw));
     }
 
