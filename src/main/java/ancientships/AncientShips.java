@@ -5,6 +5,8 @@ import java.io.File;
 import java.util.*;
 import net.kyori.adventure.text.Component;
 import org.bukkit.*;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
 import org.bukkit.command.*;
 import org.bukkit.configuration.ConfigurationSection;
@@ -28,6 +30,7 @@ public final class AncientShips extends JavaPlugin implements Listener {
     private final Map<String, ShipType> types = new LinkedHashMap<>();
     private final Map<UUID, Ship> ships = new HashMap<>();
     private final Map<UUID, Integer> previousViewDistances = new HashMap<>();
+    private final Map<UUID, Double> previousCameraDistances = new HashMap<>();
     private YamlConfiguration data;
 
     /** Marks our menus so clicks in them can be blocked. */
@@ -60,14 +63,29 @@ public final class AncientShips extends JavaPlugin implements Listener {
     private void extendViewDistance(Player player, Ship ship) {
         int current = player.getViewDistance();
         int target = Math.min(16, (int) Math.ceil((ship.type.bow + ship.type.stern) / 2));
-        if (target <= current) return;
-        previousViewDistances.putIfAbsent(player.getUniqueId(), current);
-        player.setViewDistance(target);
+        if (target > current) {
+            previousViewDistances.putIfAbsent(player.getUniqueId(), current);
+            player.setViewDistance(target);
+        }
+        AttributeInstance camera = player.getAttribute(Attribute.CAMERA_DISTANCE);
+        if (camera != null) {
+            double currentCamera = camera.getBaseValue();
+            double targetCamera = Math.max(6, Math.min(32, (ship.type.bow + ship.type.stern) / 2));
+            if (targetCamera > currentCamera) {
+                previousCameraDistances.putIfAbsent(player.getUniqueId(), currentCamera);
+                camera.setBaseValue(targetCamera);
+            }
+        }
     }
 
     private void restoreViewDistance(Player player) {
         Integer previous = previousViewDistances.remove(player.getUniqueId());
         if (previous != null) player.setViewDistance(previous);
+        Double previousCamera = previousCameraDistances.remove(player.getUniqueId());
+        if (previousCamera != null) {
+            AttributeInstance camera = player.getAttribute(Attribute.CAMERA_DISTANCE);
+            if (camera != null) camera.setBaseValue(previousCamera);
+        }
     }
 
     private void restoreViewDistances() {
@@ -245,13 +263,20 @@ public final class AncientShips extends JavaPlugin implements Listener {
         if (e.getEntity() instanceof Player p) restoreViewDistance(p);
     }
 
-    /** The owner sneaks and left-clicks an empty ship to pack it up. */
+    /** The owner left-clicks an empty ship to pack it up. */
     @EventHandler public void onHit(PrePlayerAttackEntityEvent e) {
         Ship ship = shipOf(e.getAttacked());
         if (ship == null) return;
         e.setCancelled(true);
         Player p = e.getPlayer();
-        if (!p.isSneaking() || !mayManage(p, ship) || ship.occupied()) return;
+        if (!mayManage(p, ship)) {
+            p.sendActionBar(Component.text("Only the ship owner or an admin can pack it up."));
+            return;
+        }
+        if (ship.occupied()) {
+            p.sendActionBar(Component.text("Everyone must leave the ship before it can be packed up."));
+            return;
+        }
         Location at = p.getLocation();
         if (ship.cargo != null) {
             new ArrayList<>(ship.cargo.getViewers()).forEach(HumanEntity::closeInventory);

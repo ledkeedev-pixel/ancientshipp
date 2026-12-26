@@ -64,6 +64,7 @@ final class Ship {
         model = w.spawn(at(w, new double[] {0, 0, 0}, yaw + type.yawOffset), ItemDisplay.class, d -> {
             d.setPersistent(false);
             d.setItemStack(plugin.item(type));
+            d.getPersistentDataContainer().set(plugin.shipKey, PersistentDataType.STRING, id + ":-2");
             d.setTransformation(new Transformation(new Vector3f(0, type.scaleY * 0.5f, 0), new Quaternionf(),
                     new Vector3f(type.scaleX, type.scaleY, type.scaleZ), new Quaternionf()));
             d.setTeleportDuration(2);
