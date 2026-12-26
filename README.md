@@ -5,8 +5,8 @@
 /ships give <id>       admin: get a ship without crafting
 Right-click water with a ship item to launch it (large ships need open sea).
 Right-click a seat or the side of the hull to sit. Only the helm steers: W A S D.
-Passenger viewpoints are drawn toward midship and F5 camera distance scales with hull size while aboard. Camera and server chunk view distances reset on dismount; chunk visibility is still limited by the player's client render distance.
-Sneak + right-click: cargo (owner). Left-click an empty ship to pack it up (owner/admin).
+F5 camera distance scales with hull size while aboard. Camera and server chunk view distances reset on dismount; chunk visibility is still limited by the player's client render distance.
+Sneak + right-click: cargo (owner). Left-click an empty ship to pack it up (owner/admin); ships with cargo must be emptied first.
 Resource pack: plugins/AncientShips/AncientShips_resource_pack.zip
 
 Ship ids: egyptian_reed_boat viking_longship greek_trireme roman_corbita

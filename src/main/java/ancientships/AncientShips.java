@@ -277,10 +277,13 @@ public final class AncientShips extends JavaPlugin implements Listener {
             p.sendActionBar(Component.text("Everyone must leave the ship before it can be packed up."));
             return;
         }
+        if (ship.cargo != null && Arrays.stream(ship.cargo.getContents()).anyMatch(s -> s != null && !s.getType().isAir())) {
+            p.sendActionBar(Component.text("Empty the ship's cargo before packing it up."));
+            return;
+        }
         Location at = p.getLocation();
         if (ship.cargo != null) {
             new ArrayList<>(ship.cargo.getViewers()).forEach(HumanEntity::closeInventory);
-            for (ItemStack s : ship.cargo.getContents()) if (s != null) at.getWorld().dropItemNaturally(at, s);
             ship.cargo.clear();
         }
         ships.remove(ship.id);

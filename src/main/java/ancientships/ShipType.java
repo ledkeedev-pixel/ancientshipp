@@ -34,7 +34,10 @@ final class ShipType {
         halfWidth = c.getDouble("half-width", 2);
         bow = c.getDouble("bow", 5);
         stern = c.getDouble("stern", 5);
-        storage = Math.max(0, Math.min(54, c.getInt("storage", 0) / 9 * 9));
+        int configuredStorage = c.getInt("storage", 0);
+        // Older built-in Roman Corbita configs explicitly set zero before cargo was implemented.
+        if (id.equals("roman_corbita") && configuredStorage == 0) configuredStorage = 54;
+        storage = Math.max(0, Math.min(54, configuredStorage / 9 * 9));
         for (Object o : c.getList("seats", List.of())) {
             List<?> l = (List<?>) o;
             seats.add(new double[] {num(l.get(0)), num(l.get(1)), num(l.get(2))});
