@@ -1,0 +1,31 @@
+name: "Greek Trireme"
+scale: [8.8, 7, 12.33]   # width, height, length
+model-yaw-offset: 180
+speed: 22        # blocks per second
+acceleration: 7
+turn-rate: 35   # degrees per second
+storage: 0        # 0, or a multiple of 9 up to 54
+draft: 1.09
+half-width: 2.75
+bow: 18.5
+stern: 18.5
+# side, height, forward (blocks). The first seat is the helm.
+seats:
+  - [0.0, 2.19, -13.1]
+  - [-1.1, 2.19, -7.71]
+  - [1.1, 2.19, -7.71]
+  - [-1.1, 2.19, -2.31]
+  - [1.1, 2.19, -2.31]
+  - [-1.1, 2.19, 5.39]
+  - [1.1, 2.19, 5.39]
+  - [0.0, 2.19, 10.79]
+recipe:
+  shape:
+    - "SWS"
+    - "SCS"
+    - "PPP"
+  ingredients:
+    S: STICK
+    W: WHITE_WOOL
+    C: COPPER_INGOT
+    P: OAK_PLANKS

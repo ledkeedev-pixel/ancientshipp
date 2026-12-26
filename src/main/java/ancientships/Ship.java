@@ -1,0 +1,187 @@
+package ancientships;
+
+import java.util.*;
+import org.bukkit.*;
+import org.bukkit.block.Block;
+import org.bukkit.block.data.Waterlogged;
+import org.bukkit.entity.*;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.util.Transformation;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+/** A launched ship. Its entities are temporary; its position and cargo are saved. */
+final class Ship {
+    final UUID id, owner, world;
+    final ShipType type;
+    double x, surface, z, speed;
+    float yaw;
+    Inventory cargo;
+
+    private ItemDisplay model;
+    final List<ItemDisplay> seats = new ArrayList<>();
+    /** Invisible click boxes: one per seat, plus a row along each side for boarding from the water. */
+    private final List<Interaction> buttons = new ArrayList<>();
+    private final List<double[]> buttonPoints = new ArrayList<>();
+
+    Ship(UUID id, UUID owner, UUID world, ShipType type, double x, double surface, double z, float yaw) {
+        this.id = id; this.owner = owner; this.world = world; this.type = type;
+        this.x = x; this.surface = surface; this.z = z; this.yaw = yaw;
+        if (type.storage > 0) cargo = Bukkit.createInventory(null, type.storage, net.kyori.adventure.text.Component.text(type.name));
+    }
+
+    boolean spawned() {
+        return model != null && model.isValid()
+            && seats.stream().allMatch(Entity::isValid) && buttons.stream().allMatch(Entity::isValid);
+    }
+
+    /** True when every chunk under the ship is loaded. */
+    boolean loaded(World w) {
+        int reach = (int) Math.ceil(Math.max(type.bow, type.stern) + 1);
+        for (int cx = (int) Math.floor(x - reach) >> 4; cx <= (int) Math.floor(x + reach) >> 4; cx++)
+            for (int cz = (int) Math.floor(z - reach) >> 4; cz <= (int) Math.floor(z + reach) >> 4; cz++)
+                if (!w.isChunkLoaded(cx, cz)) return false;
+        return true;
+    }
+
+    /** Location of a point given as side, height, forward from the ship's centre. */
+    private Location at(World w, double[] p, float facing) {
+        double r = Math.toRadians(yaw), sin = Math.sin(r), cos = Math.cos(r);
+        return new Location(w, x - cos * p[0] - sin * p[2], surface - type.draft + p[1],
+                            z - sin * p[0] + cos * p[2], facing, 0);
+    }
+
+    void spawn(AncientShips plugin) {
+        despawn();
+        World w = Bukkit.getWorld(world);
+        model = w.spawn(at(w, new double[] {0, 0, 0}, yaw + type.yawOffset), ItemDisplay.class, d -> {
+            d.setPersistent(false);
+            d.setItemStack(plugin.item(type));
+            d.setTransformation(new Transformation(new Vector3f(0, type.scaleY * 0.5f, 0), new Quaternionf(),
+                    new Vector3f(type.scaleX, type.scaleY, type.scaleZ), new Quaternionf()));
+            d.setTeleportDuration(2);
+            d.setViewRange(4);
+        });
+        for (int i = 0; i < type.seats.size(); i++) {
+            double[] p = type.seats.get(i);
+            seats.add(w.spawn(at(w, p, yaw), ItemDisplay.class, d -> {
+                d.setPersistent(false);
+                d.setTeleportDuration(2);
+            }));
+            addButton(plugin, w, p, 0.9f, 0.9f, i);
+        }
+        double length = type.bow + type.stern;
+        for (double f = -type.stern + length * 0.15; f <= type.bow - length * 0.15; f += 3) {
+            for (int side : new int[] {-1, 1}) {
+                double[] p = {side * type.halfWidth, 0, f};
+                addButton(plugin, w, p, 1.5f, (float) type.draft + 2f, -1);
+            }
+        }
+    }
+
+    private void addButton(AncientShips plugin, World w, double[] point, float width, float height, int seat) {
+        String tag = id + ":" + seat;
+        buttonPoints.add(point);
+        buttons.add(w.spawn(at(w, point, yaw), Interaction.class, b -> {
+            b.setPersistent(false);
+            b.setInteractionWidth(width);
+            b.setInteractionHeight(height);
+            b.getPersistentDataContainer().set(plugin.shipKey, PersistentDataType.STRING, tag);
+        }));
+    }
+
+    void despawn() {
+        if (model != null) model.remove();
+        seats.forEach(Entity::remove);
+        buttons.forEach(Entity::remove);
+        seats.clear();
+        buttons.clear();
+        buttonPoints.clear();
+        model = null;
+    }
+
+    Player rider(int seat) {
+        if (seat >= seats.size()) return null;
+        for (Entity e : seats.get(seat).getPassengers()) if (e instanceof Player p) return p;
+        return null;
+    }
+
+    boolean occupied() {
+        for (int i = 0; i < seats.size(); i++) if (rider(i) != null) return true;
+        return false;
+    }
+
+    /** Called every tick. Only the rider of seat 0 can steer. */
+    void tick() {
+        Player helm = rider(0);
+        double target = 0, turning = 0;
+        if (helm != null) {
+            Input in = helm.getCurrentInput();
+            if (in.isForward()) target = type.speed;
+            else if (in.isBackward()) target = -type.speed * 0.25;
+            if (in.isLeft()) turning -= type.turn / 20;
+            if (in.isRight()) turning += type.turn / 20;
+        }
+        if (speed == 0 && target == 0 && turning == 0) return;
+
+        double step = type.accel / 20 * (helm == null ? 2 : 1);
+        speed = speed < target ? Math.min(target, speed + step) : Math.max(target, speed - step);
+
+        World w = Bukkit.getWorld(world);
+        boolean moved = false;
+        if (turning != 0 && fits(w, x, z, (float) (yaw + turning))) {
+            yaw += (float) turning;
+            moved = true;
+        }
+        // move in small steps so a fast ship can't skip over a thin shoreline
+        double distance = speed / 20;
+        int parts = (int) Math.ceil(Math.abs(distance) / 0.4);
+        for (int i = 0; i < parts; i++) {
+            double r = Math.toRadians(yaw);
+            double nx = x - Math.sin(r) * distance / parts, nz = z + Math.cos(r) * distance / parts;
+            if (!fits(w, nx, nz, yaw)) { speed = 0; break; }
+            x = nx; z = nz; moved = true;
+        }
+        if (moved) move(w);
+    }
+
+    // Paper keeps passengers on teleport by default
+    private void move(World w) {
+        model.teleport(at(w, new double[] {0, 0, 0}, yaw + type.yawOffset));
+        for (int i = 0; i < seats.size(); i++) seats.get(i).teleport(at(w, type.seats.get(i), yaw));
+        for (int i = 0; i < buttons.size(); i++) buttons.get(i).teleport(at(w, buttonPoints.get(i), yaw));
+    }
+
+    /** True only if the whole hull would be on open water. */
+    boolean fits(World w, double cx, double cz, float facing) {
+        double r = Math.toRadians(facing), sin = Math.sin(r), cos = Math.cos(r);
+        double length = type.bow + type.stern, width = type.halfWidth * 2;
+        int nl = (int) Math.ceil(length / 0.9), nw = Math.max(1, (int) Math.ceil(width / 0.9));
+        int waterY = (int) Math.floor(surface - 0.2);
+        for (int i = 0; i <= nl; i++) {
+            double f = -type.stern + length * i / nl;
+            // the ends of a hull are narrower than the middle
+            double fromEnd = Math.min(f + type.stern, type.bow - f);
+            double taper = Math.min(1, 0.3 + fromEnd / (length * 0.2));
+            for (int j = 0; j <= nw; j++) {
+                double s = (-type.halfWidth + width * j / nw) * taper;
+                int bx = (int) Math.floor(cx - cos * s - sin * f), bz = (int) Math.floor(cz - sin * s + cos * f);
+                if (!w.isChunkLoaded(bx >> 4, bz >> 4)) return false;
+                if (!isWater(w.getBlockAt(bx, waterY, bz))) return false;
+                for (int up = 1; up <= 2; up++) {
+                    Block above = w.getBlockAt(bx, waterY + up, bz);
+                    if (!above.isPassable() || above.isLiquid()) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean isWater(Block b) {
+        Material m = b.getType();
+        return m == Material.WATER || m == Material.KELP || m == Material.KELP_PLANT
+            || m == Material.SEAGRASS || m == Material.TALL_SEAGRASS || m == Material.BUBBLE_COLUMN
+            || (b.getBlockData() instanceof Waterlogged wl && wl.isWaterlogged() && b.isPassable());
+    }
+}

@@ -1,0 +1,28 @@
+name: "Roman Corbita"
+scale: [8.0, 8, 9.76]   # width, height, length
+model-yaw-offset: 180
+speed: 16        # blocks per second
+acceleration: 5
+turn-rate: 40   # degrees per second
+storage: 0        # 0, or a multiple of 9 up to 54
+draft: 1.75
+half-width: 4.0
+bow: 12.2
+stern: 12.81
+# side, height, forward (blocks). The first seat is the helm.
+seats:
+  - [0.0, 6.0, -7.93]
+  - [-2.0, 3.5, -3.66]
+  - [2.0, 3.5, -3.66]
+  - [-2.0, 3.5, 6.1]
+  - [2.0, 3.5, 6.1]
+  - [0.0, 3.5, 9.15]
+recipe:
+  shape:
+    - "WWW"
+    - "PCP"
+    - "PPP"
+  ingredients:
+    W: WHITE_WOOL
+    C: CHEST
+    P: OAK_PLANKS

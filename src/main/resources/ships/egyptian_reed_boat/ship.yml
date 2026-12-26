@@ -1,0 +1,23 @@
+name: "Egyptian Reed Boat"
+scale: [3.0, 2.5, 2.67]   # width, height, length
+model-yaw-offset: 180
+speed: 18        # blocks per second
+acceleration: 9
+turn-rate: 100   # degrees per second
+storage: 0        # 0, or a multiple of 9 up to 54
+draft: 0.23
+half-width: 0.75
+bow: 3.0
+stern: 3.0
+# side, height, forward (blocks). The first seat is the helm.
+seats:
+  - [0.0, 0.47, -1.84]
+  - [0.0, 0.47, 1.5]
+recipe:
+  shape:
+    - " T "
+    - "CTC"
+    - "CCC"
+  ingredients:
+    C: SUGAR_CANE
+    T: STRING
